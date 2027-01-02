@@ -578,11 +578,11 @@ follow=(v,els,me)=>{
 // অফলাইন ডাউনলোড ও ডিলিট (সেটিংসের ভেতরে)
 (()=>{
 const NAME={S:'সূরা ও কুইজ',A:'পুরো কুরআন অডিও',M:'মুসহাফ',T:'তাফসীর'};
-const HINT={S:'১১৪ সূরার লেখা, অর্থ, কুইজ ও তাজবীদ ফন্ট',A:'সব আয়াতের তিলাওয়াত (বাছাই করা ক্বারী)',M:'৬০৪ পৃষ্ঠা ও তাজবীদ ফন্ট',T:'তাফসীর ইবনে কাসীর, সব আয়াত'};
+const HINT={S:'১১৪ সূরার লেখা, অর্থ, কুইজ, তাজবীদ ফন্ট ও তাজবীদ গাইডের অডিও',A:'সব আয়াতের তিলাওয়াত (বাছাই করা ক্বারী)',M:'৬০৪ পৃষ্ঠা ও তাজবীদ ফন্ট',T:'তাফসীর ইবনে কাসীর, সব আয়াত'};
 const FONT=p=>`https://verses.quran.foundation/fonts/quran/hafs/v4/colrv1/woff2/p${p}.woff2`;
 const PAGE=p=>`${Q}/verses/by_page/${p}?language=bn&words=true&mushaf=19&word_fields=code_v2,text_uthmani,line_number&audio=${opt.reciter}&per_page=50`;
 const range=n=>Array.from({length:n},(_,i)=>i+1);
-const kind=u=>/\.mp3(\?|$)/.test(u)?'A':u.includes('/tafsirs/')?'T':u.includes('/verses/by_page/')?'M':/\.woff2$/.test(u)&&u.includes('/hafs/')?'F':/offline\.local\/surah-|\/verses\/by_chapter\/|\/translations\/213|morph\.json/.test(u)?'S':'';
+const kind=u=>/\.mp3(\?|$)/.test(u)?'A':u.includes('/tafsirs/')?'T':u.includes('/verses/by_page/')?'M':/\.woff2$/.test(u)&&u.includes('/hafs/')?'F':/offline\.local\/surah-|\/verses\/by_chapter\/|\/translations\/213|\/verses\/by_key\/|morph\.json/.test(u)?'S':'';
 let job=null,notes={},sizes={},scan=0;
 
 const keep=async(c,u)=>{if(await c.match(u))return;const r=await fetch(u);if(!r.ok)throw 0;await c.put(u,r)};
@@ -607,6 +607,16 @@ async function saveSurah(c,id){
  }
  return[data,[...pages]];
 }
+// তাজবীদ গাইডের উদাহরণ আয়াত ও তার অডিও (বাছাই করা ক্বারী)
+async function saveTajweed(c){
+ const keys=[...new Set(TAJ.flatMap(g=>g[1]).flatMap(r=>r.slice(2).map(e=>e[0])))];
+ return pool(keys.map(k=>async()=>{
+  const u=`${Q}/verses/by_key/${k}?words=true&word_fields=text_uthmani&fields=text_uthmani_tajweed&audio=${opt.reciter}`;
+  await keep(c,u);await keep(c,`${Q}/verses/by_key/${k}?words=true&mushaf=19&word_fields=code_v2`);
+  const a=vurl((await(await c.match(u)).json()).verse);if(!a)throw 0;
+  await keep(c,a);ls('tjau',[...new Set([...(ls('tjau')||[]),a])]);
+ }),'তাজবীদ অডিও');
+}
 async function pool(list,label){
  let n=0,done=0,bad=0;
  const next=async()=>{while(n<list.length&&!job.quit){try{await list[n++]()}catch{bad++}say(job.k,`${label} ${bn(++done)} / ${bn(list.length)}`)}};
@@ -618,6 +628,7 @@ const TASK={
   await keep(c,'morph.json');
   let bad=await pool(range(114).map(id=>async()=>{await saveSurah(c,id);ls('off'+id,1)}),'সূরা');
   if(!job.quit)bad+=await pool(range(604).map(p=>()=>keep(c,FONT(p))),'তাজবীদ ফন্ট');
+  if(!job.quit)bad+=await saveTajweed(c);
   return bad;
  },
  async A(c){
@@ -651,9 +662,9 @@ const mb=n=>(n/1048576).toLocaleString('bn-BD',{maximumFractionDigits:1})+' MB';
 async function usage(){
  const me=++scan,c=await store();if(!c)return;
  q('[data-total]').textContent='জায়গার হিসাব করা হচ্ছে…';
- const sum={S:0,A:0,M:0,T:0,F:0};
+ const sum={S:0,A:0,M:0,T:0,F:0},tj=ls('tjau')||[];
  for(const req of await c.keys()){
-  if(me!==scan)return;const k=kind(req.url);if(!k)continue;
+  if(me!==scan)return;const k=tj.includes(req.url)&&ls('dlS')?'S':kind(req.url);if(!k)continue;
   const r=await c.match(req);if(r)sum[k]+=+r.headers.get('content-length')||(await r.blob()).size;
  }
  sizes=sum;for(const k in NAME)q(`[data-size="${k}"]`).textContent='ব্যবহৃত জায়গা: '+mb(sum[k]);
@@ -677,7 +688,9 @@ async function remove(k){
  stop();
  const anySurah=range(114).some(id=>ls('off'+id));
  const fonts=k==='S'&&!ls('dlM')||k==='M'&&!ls('dlS')&&!anySurah;
- await drop(u=>kind(u)===k||fonts&&kind(u)==='F');
+ // গাইডের অডিও দুই ডাউনলোডেই লাগে, অন্যটা থাকলে মোছা হয় না
+ const tj=ls('tjau')||[];
+ await drop(u=>tj.includes(u)?k==='S'&&!ls('dlA')||k==='A'&&!ls('dlS'):kind(u)===k||fonts&&kind(u)==='F');
  ls('dl'+k,0);
  if(k==='S'){range(114).forEach(id=>ls('off'+id,0));localStorage.removeItem('allOff')}
  say(k,'ডিলিট হয়েছে');paint();usage();
@@ -840,8 +853,8 @@ const TAJ=[
 ['অতিরিক্ত (নীরব) হরফ','লেখা থাকে কিন্তু পড়া হয় না; সাধারণত ওপরে ছোট গোল চিহ্ন থাকে।',['2:5','أُولَـٰئِكَ','উলা—ইকা']],
 ['আলিফ মাক্বসূরা','নুক্তাবিহীন ইয়ার মতো দেখতে; আগে যবর থাকলে আলিফের মতো “আ” পড়া হয়।',['93:1','وَٱلضُّحَىٰ','ওয়াদ্ব-দ্বুহা']],
 ['সাকতা','শ্বাস না ছেড়ে অল্প থামা।',['75:27','مَنْ رَاقٍ','মান ․ রা-ক্ব']],
-['ইমালা','যবরকে যেরের দিকে ঝুঁকিয়ে “এ”-এর মতো পড়া।',['11:41','مَجْرَىٰهَا','মাজরে-হা']],
-['ইশমাম','আওয়াজ ছাড়া ঠোঁট গোল করে পেশের ইঙ্গিত (শুনে নয়, দেখে শেখা যায়)।',['12:11','تَأْمَنَّا','তা’মান্না']]]]
+['ইমালা','যবরকে যেরের দিকে ঝুঁকিয়ে “এ”-এর মতো পড়া। মুসহাফে হরফের নিচের বিশেষ ডটটি ইমালার চিহ্ন।',['11:41','مَجْرَىٰهَا','মাজরে-হা']],
+['ইশমাম','আওয়াজ ছাড়া ঠোঁট গোল করে পেশের ইঙ্গিত (শুনে নয়, দেখে শেখা যায়)। মুসহাফে ওপরের বিশেষ ডটটি ইশমামের চিহ্ন।',['12:11','تَأْمَنَّا','তা’মান্না']]]]
 ];
 // আরবি নাম ও রং, TAJ-এর ক্রম অনুযায়ী। রং সূরা পাতার তাজবীদ ফন্টের সাথে মিলানো; var(--ink) = আলাদা রং নেই
 const TJM=[['إِظْهَار','var(--ink)'],['إِدْغَام بِغُنَّة','#09b000'],['إِدْغَام بِلَا غُنَّة','#a5a5a5'],['إِقْلَاب','#09b000'],['إِخْفَاء','#09b000'],['إِخْفَاء شَفَوِي','#09b000'],['إِدْغَام شَفَوِي','#09b000'],['إِظْهَار شَفَوِي','var(--ink)'],['غُنَّة','#09b000'],['قَلْقَلَة','#2fadff'],['لَام شَمْسِيَّة','#a5a5a5'],['لَام قَمَرِيَّة','var(--ink)'],['تَفْخِيم اللَّام','#3f48e6'],['تَرْقِيق اللَّام','var(--ink)'],['رَاء مُفَخَّمَة','#3f48e6'],['رَاء مُرَقَّقَة','var(--ink)'],['حُرُوف التَّفْخِيم','#3f48e6'],['مَدّ طَبِيعِي','#ce9e00'],['مَدّ مُتَّصِل','#f40000'],['مَدّ مُنْفَصِل','#f40000'],['مَدّ لَازِم','#b50000'],['مَدّ عَارِض','#ff7b00'],['مَدّ لِين','#ff7b00'],['مَدّ بَدَل','var(--ink)'],['مَدّ عِوَض','var(--ink)'],['صِلَة صُغْرَى','#ce9e00'],['صِلَة كُبْرَى','#f40000'],['إِدْغَام مُتَمَاثِلَيْن','#a5a5a5'],['إِدْغَام مُتَجَانِسَيْن','#a5a5a5'],['إِدْغَام مُتَقَارِبَيْن','#a5a5a5'],['هَمْزَة الوَصْل','#a5a5a5'],['حَرْف زَائِد','#a5a5a5'],['أَلِف مَقْصُورَة','var(--ink)'],['سَكْتَة','var(--ink)'],['إِمَالَة','var(--ink)'],['إِشْمَام','var(--ink)']];
