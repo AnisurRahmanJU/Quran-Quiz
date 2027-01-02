@@ -564,11 +564,27 @@ document.addEventListener('click',e=>{
 new MutationObserver(ms=>ms.forEach(m=>{const t=m.target;if(!t.classList.contains('box'))return;const i=t.querySelector('[data-a="play"] i');if(i){const c=t.classList.contains('on')?'fa-solid fa-stop':'fa-solid fa-play';if(i.className!==c)i.className=c}})).observe(app,{subtree:true,attributes:true,attributeFilter:['class']});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a="play"]');if(b?.closest('.box')?.classList.contains('on')){e.stopPropagation();e.preventDefault();stop()}},true);
 // আয়াত শেষ হলে বা বদলালে শব্দের হাইলাইট মুছে যায়
+// প্রতি ক্বারীর জন্য হাইলাইটের সময় আলাদা করে ঠিক করা যায় (ms; + মানে আগে)
+const skey=()=>'sync'+opt.reciter;
+const shift=()=>{const n=ls(skey());return Number.isFinite(n)?n:50};
+const tune=document.createElement('section');
+tune.innerHTML='<h4>শব্দ হাইলাইটের সময়</h4><label><span></span><input type="range" min="-800" max="800" step="50"></label><p class="by">হাইলাইট পিছিয়ে থাকলে ডানে, আগে চলে গেলে বামে সরান। প্রতি ক্বারীর জন্য আলাদা।</p>';
+const slider=tune.querySelector('input'),shown=()=>{slider.value=shift();tune.querySelector('span').textContent=bn(shift())+' ms'};
+slider.oninput=()=>{ls(skey(),+slider.value);shown()};
+set.addEventListener('change',shown);shown();set.append(tune);
+// সময়ের তথ্য না থাকলে শব্দের অক্ষর সংখ্যা অনুযায়ী আনুমানিক ভাগ
+const guess=(list,total)=>{const len=list.map(w=>w.text_uthmani.replace(/[^\u0621-\u064A\u0671]/g,'').length+1),sum=len.reduce((x,y)=>x+y,0);let t=0;return len.map((l,i)=>{const at=t;t+=l/sum*total;return[i+1,at,t]})};
 follow=(v,els,me)=>{
-  const src=player.src,box=els?.[0]?.closest('.box');
+  const src=player.src,box=els?.[0]?.closest('.box'),list=words(v);
+  // তাজবীদ বন্ধ থাকলেও আয়াতের লাইনে শব্দ ধরে হাইলাইট হয়
+  const line=box?.querySelector('.verse');
+  if(line&&!line.querySelector('.vw'))line.innerHTML=list.map(w=>`<span class="vw">${w.text_uthmani}</span>`).join(' ')+' '+(line.querySelector('.end')?.outerHTML||'');
+  const segs=(v.audio?.segments||[]).filter(g=>g.length>2&&+g.at(-3)>0&&+g.at(-1)>+g.at(-2)).sort((x,y)=>x.at(-2)-y.at(-2));
+  let est;
   const tick=()=>{
-    const done=me!==run||player.ended||player.src!==src,ms=player.currentTime*1000+50;let i=-1;
-    if(!done)for(const g of v.audio?.segments||[])if(ms>=+g.at(-2))i=+g.at(-3)-1;
+    const done=me!==run||player.ended||player.src!==src,ms=player.currentTime*1000+shift();let i=-1;
+    if(!segs.length&&!est&&player.duration>0&&isFinite(player.duration))est=guess(list,player.duration*1000);
+    if(!done&&player.currentTime>0)for(const g of segs.length?segs:est||[])if(ms>=+g.at(-2))i=+g.at(-3)-1;
     els?.forEach((e,j)=>e.classList.toggle('on',j===i));box?.querySelectorAll('.vw').forEach((e,j)=>e.classList.toggle('on',j===i));
     if(!done)requestAnimationFrame(tick)};
   tick();
