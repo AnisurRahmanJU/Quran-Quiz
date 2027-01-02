@@ -1,4 +1,4 @@
-const C='quran-shell-v46';
+const C='quran-shell-v48';
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(['./','index.html','styles.css','script.js','salat.js','compus.js','find.js','uthmani.otf','manifest.json','icon-192.png','icon-512.png']).then(()=>Promise.all(['css/all.min.css','webfonts/fa-solid-900.woff2','webfonts/fa-regular-400.woff2'].map(p=>c.add('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/'+p).catch(()=>{}))))));self.skipWaiting()});
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);

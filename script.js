@@ -28,7 +28,14 @@ const words=v=>v.words.filter(w=>w.char_type_name==='word');
 function apply(){const r=document.documentElement;r.dataset.t=opt.theme;r.style.setProperty('--ar',`"${opt.font}","Amiri Quran"`);r.style.setProperty('--size',opt.size+'rem');app.classList.toggle('nomean',opt.mean==='0')}
 set.querySelectorAll('[data-k]').forEach(e=>{e.value=opt[e.dataset.k];e.onchange=()=>{opt[e.dataset.k]=e.value;ls('opt',opt);apply();if(e.dataset.k==='reciter'&&sur)load(sur.id)}});
 function stop(){run++;player.pause();player.onended=player.onerror=null;document.querySelectorAll('.on').forEach(e=>e.classList.remove('on'))}
-async function sound(u){if(!u)return;const c=await store(),hit=c&&await c.match(u);player.src=hit?URL.createObjectURL(await hit.blob()):u;await player.play()}
+// পরের আয়াতের অডিও আগেই নামিয়ে রাখা হয়, যাতে মাঝে অপেক্ষা করতে না হয়
+const ahead=new Map(),loaded_=new Map();
+function preload(u){
+ if(!u||ahead.has(u))return;
+ ahead.set(u,(async()=>{const c=await store(),r=(c&&await c.match(u))||await fetch(u);if(!r.ok)throw 0;const x=URL.createObjectURL(await r.blob());loaded_.set(u,x);return x})().catch(()=>{ahead.delete(u);return u}));
+ if(ahead.size>8){const[k,p]=ahead.entries().next().value;ahead.delete(k);loaded_.delete(k);p.then(x=>{if(x!==k&&x!==player.src)URL.revokeObjectURL(x)})}
+}
+async function sound(u){if(!u)return;let src=loaded_.get(u);if(!src){const c=await store(),hit=c&&await c.match(u);src=hit?URL.createObjectURL(await hit.blob()):u}player.src=src;await player.play()}
 const wait=()=>new Promise(r=>{player.onended=player.onerror=r});
 function follow(v,els,me){
  const tick=()=>{if(me!==run||player.ended||player.paused)return;const ms=player.currentTime*1000,g=(v.audio.segments||[]).find(x=>ms>=+x.at(-2)&&ms<+x.at(-1));els.forEach((e,i)=>e.classList.toggle('on',!!g&&i===+g.at(-3)-1));requestAnimationFrame(tick)};tick();
@@ -256,7 +263,7 @@ head.onclick=e=>{const n=e.target.closest('[data-n]')?.dataset.n;if(!n)return;
  else if(n==='list'){opt.wbw=opt.wbw==='1'?'0':'1';ls('opt',opt);apply()}
  else if(n==='info'){wd.innerHTML=`<h3>${esc(sur.name_simple)}</h3><p>${esc(sur.translated_name.name)}<br>${sur.revelation_place==='makkah'?'মাক্কী':'মাদানী'}, ${bn(sur.verses_count)} আয়াত, পৃষ্ঠা ${bn(sur.pages[0])}</p><form method="dialog"><button class="p">বন্ধ</button></form>`;wd.showModal()}};
 new MutationObserver(hdr).observe(app,{childList:true});
-seq=async list=>{stop();const me=run;for(const[u,el,v,els]of list){if(me!==run)return;el?.classList.add('on');if(opt.scroll==='1')el?.scrollIntoView({block:v?'start':'nearest'});try{const done=wait();await sound(u);if(v)follow(v,els,me);await done}catch{return}if(me!==run)return;el?.classList.remove('on');els?.forEach(e=>e.classList.remove('on'))}};
+seq=async list=>{stop();const me=run;for(const[n,[u,el,v,els]]of list.entries()){if(me!==run)return;preload(list[n+1]?.[0]);preload(list[n+2]?.[0]);el?.classList.add('on');if(opt.scroll==='1')el?.scrollIntoView({block:v?'start':'nearest'});try{const done=wait();await sound(u);if(v)follow(v,els,me);await done}catch{return}if(me!==run)return;el?.classList.remove('on');els?.forEach(e=>e.classList.remove('on'))}};
 const taj=v=>(v.text_uthmani_tajweed||'').replace(/<span class=end>.*?<\/span>/,'').replace(/<(\/?)tajweed/g,'<$1span').replace(/class=(\w+)/g,'class="$1"').trim();
 let auto=0;
 read=async()=>{
@@ -272,7 +279,7 @@ read=async()=>{
  app.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>seq([[b.dataset.u,b]]));
  app.querySelectorAll('[data-a]').forEach(b=>b.onclick=async()=>{
   const i=+b.closest('.box').id.slice(1),v=data[i],k=v.verse_key,a=b.dataset.a;
-  if(a==='play')seq([vl(i)]);
+  if(a==='play'){[1,2].forEach(n=>data[i+n]&&preload(vurl(data[i+n])));seq([vl(i)])}
   if(a==='wbw')seq([...b.closest('.box').querySelectorAll('button.w')].map(e=>[e.dataset.u,e]));
   if(a==='mark'){const m=ls('marks')||{};m[k]=!m[k];ls('marks',m);b.innerHTML=m[k]?'<i class="fa-solid fa-bookmark"></i>':'<i class="fa-regular fa-bookmark"></i>'}
   if(a==='note'){const n=ls('note'+k)||'';wd.innerHTML='<h4>নোট</h4><textarea id="nt" rows="6" style="width:100%"></textarea><form method="dialog"><button class="p">ঠিক আছে</button></form>';const t=$('nt');t.value=n;t.oninput=()=>ls('note'+k,t.value);wd.showModal()}
@@ -564,6 +571,8 @@ document.addEventListener('click',e=>{
 new MutationObserver(ms=>ms.forEach(m=>{const t=m.target;if(!t.classList.contains('box'))return;const i=t.querySelector('[data-a="play"] i');if(i){const c=t.classList.contains('on')?'fa-solid fa-stop':'fa-solid fa-play';if(i.className!==c)i.className=c}})).observe(app,{subtree:true,attributes:true,attributeFilter:['class']});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a="play"]');if(b?.closest('.box')?.classList.contains('on')){e.stopPropagation();e.preventDefault();stop()}},true);
 // আয়াত শেষ হলে বা বদলালে শব্দের হাইলাইট মুছে যায়
+// সূরা পাতার হাইলাইট মুসহাফের মতো: শব্দ বড় হয় না, শুধু পেছনে রং
+document.head.insertAdjacentHTML('beforeend','<style>.box .w.on{transform:none;border-color:transparent}</style>');
 // প্রতি ক্বারীর জন্য হাইলাইটের সময় আলাদা করে ঠিক করা যায় (ms; + মানে আগে)
 const skey=()=>'sync'+opt.reciter;
 const shift=()=>{const n=ls(skey());return Number.isFinite(n)?n:50};
@@ -580,12 +589,14 @@ follow=(v,els,me)=>{
   const line=box?.querySelector('.verse');
   if(line&&!line.querySelector('.vw'))line.innerHTML=list.map(w=>`<span class="vw">${w.text_uthmani}</span>`).join(' ')+' '+(line.querySelector('.end')?.outerHTML||'');
   const segs=(v.audio?.segments||[]).filter(g=>g.length>2&&+g.at(-3)>0&&+g.at(-1)>+g.at(-2)).sort((x,y)=>x.at(-2)-y.at(-2));
-  let est;
+  let est,seen=-1;
   const tick=()=>{
     const done=me!==run||player.ended||player.src!==src,ms=player.currentTime*1000+shift();let i=-1;
     if(!segs.length&&!est&&player.duration>0&&isFinite(player.duration))est=guess(list,player.duration*1000);
     if(!done&&player.currentTime>0)for(const g of segs.length?segs:est||[])if(ms>=+g.at(-2))i=+g.at(-3)-1;
     els?.forEach((e,j)=>e.classList.toggle('on',j===i));box?.querySelectorAll('.vw').forEach((e,j)=>e.classList.toggle('on',j===i));
+    // লম্বা আয়াতে চলতি শব্দ পর্দার বাইরে গেলে সেখানে স্ক্রল হয়
+    if(i!==seen){seen=i;const w=box?.querySelectorAll('.vw')[i],r=w?.getBoundingClientRect();if(r&&opt.scroll==='1'&&(r.top<90||r.bottom>innerHeight-90))w.scrollIntoView({block:'center',behavior:'smooth'})}
     if(!done)requestAnimationFrame(tick)};
   tick();
 };
